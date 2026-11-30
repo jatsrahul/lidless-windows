@@ -125,7 +125,8 @@ What gets installed:
 
 - Windows 10 (version 1809) or later, or Windows 11
 - Windows PowerShell 5.1 (built into Windows)
-- `powercfg` is available and this PC has a lid close setting to control
+- `powercfg` is available, and whether this PC has a lid close setting (on a
+  desktop without one, Lidless still stops idle sleep)
 - The app script has no errors
 
 If any check fails, it stops and tells you why without changing anything.
@@ -149,8 +150,7 @@ Lidless last did.
 
 Yes. Every change is run on a real Windows machine by the build check at the
 top of this page: it runs the checks, installs Lidless, confirms it is running
-and the lid setting changed, uninstalls it, and confirms the original setting
-is back.
+and holding the PC awake, uninstalls it, and confirms everything is put back.
 
 ## License
 

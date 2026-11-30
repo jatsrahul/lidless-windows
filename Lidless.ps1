@@ -81,9 +81,13 @@ public static extern uint SetThreadExecutionState(uint esFlags);
         return ($ok -and ($LASTEXITCODE -eq 0))
     }
 
+    # Desktops and some virtual machines have no lid setting. Lidless then
+    # only stops idle sleep and leaves the lid setting alone.
+    $script:HasLid = ($null -ne (Get-LidAction))
+
     function Set-Hold([bool]$On) {
         if ($On) {
-            if ($null -eq $script:OrigAC -or $null -eq $script:OrigDC) {
+            if ($script:HasLid -and ($null -eq $script:OrigAC -or $null -eq $script:OrigDC)) {
                 $current = Get-LidAction
                 if ($null -ne $current) {
                     $script:OrigAC = $current[0]
@@ -94,7 +98,8 @@ public static extern uint SetThreadExecutionState(uint esFlags);
                 }
                 Save-State
             }
-            $ok = Set-LidAction 0 0
+            $ok = $true
+            if ($script:HasLid) { $ok = Set-LidAction 0 0 }
             $script:SetupProblem = -not $ok
             if (-not $ok) { Write-Log 'powercfg refused to change the lid action'; return }
             # ES_CONTINUOUS | ES_SYSTEM_REQUIRED
@@ -106,7 +111,8 @@ public static extern uint SetThreadExecutionState(uint esFlags);
             $ac = 1; $dc = 1
             if ($null -ne $script:OrigAC) { $ac = $script:OrigAC }
             if ($null -ne $script:OrigDC) { $dc = $script:OrigDC }
-            $ok = Set-LidAction $ac $dc
+            $ok = $true
+            if ($script:HasLid) { $ok = Set-LidAction $ac $dc }
             # ES_CONTINUOUS only: normal idle sleep returns
             [Lidless.Power]::SetThreadExecutionState([uint32]2147483648) | Out-Null
             $script:SetupProblem = -not $ok
@@ -185,7 +191,9 @@ public static extern uint SetThreadExecutionState(uint esFlags);
     function Get-StatusLine {
         if ($script:SetupProblem) { return 'Setup needed: run install.cmd again' }
         if ($script:Holding -and $null -ne $script:Since) {
-            return ('Awake for {0}, lid closed included' -f (Format-Span ((Get-Date) - $script:Since)))
+            $text = 'Awake for ' + (Format-Span ((Get-Date) - $script:Since))
+            if ($script:HasLid) { $text += ', lid closed included' }
+            return $text
         }
         if ($script:Wanted -and $script:Paused) {
             return "Paused: battery at or below $LowBatteryCutoff%. Resumes when charging."
@@ -261,7 +269,7 @@ public static extern uint SetThreadExecutionState(uint esFlags);
     Update-Everything
     $script:Tray.Visible = $true
     $script:Timer.Start()
-    Write-Log 'Lidless started'
+    Write-Log ('Lidless started (lid setting available: {0})' -f $script:HasLid)
 
     [System.Windows.Forms.Application]::Run()
 }

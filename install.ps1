@@ -34,8 +34,12 @@ if (-not (Test-Path $PowerShellExe)) { Fail 'Windows PowerShell was not found on
 if (-not (Get-Command powercfg.exe -ErrorAction SilentlyContinue)) { Fail 'powercfg was not found on this PC.' }
 
 $query = (& powercfg.exe /query SCHEME_CURRENT SUB_BUTTONS LIDACTION 2>$null) -join "`n"
-if ([regex]::Matches($query, '0x[0-9a-fA-F]{8}').Count -lt 2) {
-    Fail 'this PC does not expose a lid close setting, so there is nothing for Lidless to control.'
+$hasLid = ([regex]::Matches($query, '0x[0-9a-fA-F]{8}').Count -ge 2)
+if ($hasLid) {
+    Write-Host 'Lid close setting found.'
+} else {
+    Write-Host 'This PC has no lid close setting (a desktop, most likely).'
+    Write-Host 'Lidless will still stop it from going to sleep when idle.'
 }
 
 if (-not (Test-Path (Join-Path $Source 'Lidless.ps1'))) { Fail 'Lidless.ps1 is missing. Run this from inside the lidless-windows folder.' }

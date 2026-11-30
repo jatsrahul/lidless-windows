@@ -20,35 +20,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Show the lid setting on this test machine
+        continue-on-error: true
+        run: |
+          powercfg -attributes SUB_BUTTONS LIDACTION -ATTRIB_HIDE
+          powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION
+          exit 0
+
       - name: Checks only
         shell: cmd
         run: install.cmd -CheckOnly
 
       - name: Note the lid setting before install
         run: |
-          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
+          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION 2>$null) -join "`n"
           $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
-          $before = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
+          $before = 'none'
+          if ($m.Count -ge 2) { $before = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value }
           "before: $before"
           Set-Content -Path before.txt -Value $before
+          exit 0
 
       - name: Full install
         shell: cmd
         run: install.cmd
 
-      - name: Lidless is running and the lid no longer sleeps the PC
+      - name: Lidless is running and holding the PC awake
         run: |
           Start-Sleep -Seconds 15
           if (Test-Path "$env:LOCALAPPDATA\Lidless\lidless.log") { Get-Content "$env:LOCALAPPDATA\Lidless\lidless.log" }
           $p = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*Lidless.ps1*' -and $_.CommandLine -like '*WindowStyle Hidden*' }
           if (-not $p) { throw 'Lidless is not running' }
-          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
-          $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
-          $now = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
-          "now: $now"
-          if ($now -ne '0x00000000 0x00000000') { throw 'Lid action was not set to Do nothing' }
           if (-not (Test-Path ([Environment]::GetFolderPath('Startup') + '\Lidless.lnk'))) { throw 'Startup shortcut missing' }
-          powercfg /requests
+          $requests = (powercfg /requests) -join "`n"
+          $requests
+          if ($requests -notmatch 'powershell\.exe') { throw 'Windows shows no stay-awake request from Lidless' }
+          if ((Get-Content before.txt) -ne 'none') {
+            $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
+            $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
+            $now = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
+            "lid now: $now"
+            if ($now -ne '0x00000000 0x00000000') { throw 'Lid action was not set to Do nothing' }
+          } else { 'This test machine has no lid setting; lid check skipped.' }
+          exit 0
 
       - name: Uninstall puts everything back
         run: |
@@ -57,8 +71,11 @@ jobs:
           $p = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*Lidless.ps1*' -and $_.CommandLine -like '*WindowStyle Hidden*' }
           if ($p) { throw 'Lidless is still running' }
           if (Test-Path "$env:LOCALAPPDATA\Lidless") { throw 'App folder still there' }
-          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
+          if (Test-Path ([Environment]::GetFolderPath('Startup') + '\Lidless.lnk')) { throw 'Startup shortcut still there' }
+          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION 2>$null) -join "`n"
           $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
-          $after = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
+          $after = 'none'
+          if ($m.Count -ge 2) { $after = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value }
           "after: $after"
           if ($after -ne (Get-Content before.txt)) { throw 'Lid setting was not restored' }
+          exit 0

@@ -1,0 +1,64 @@
+name: Build check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Install and run on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checks only
+        shell: cmd
+        run: install.cmd -CheckOnly
+
+      - name: Note the lid setting before install
+        run: |
+          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
+          $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
+          $before = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
+          "before: $before"
+          Set-Content -Path before.txt -Value $before
+
+      - name: Full install
+        shell: cmd
+        run: install.cmd
+
+      - name: Lidless is running and the lid no longer sleeps the PC
+        run: |
+          Start-Sleep -Seconds 15
+          if (Test-Path "$env:LOCALAPPDATA\Lidless\lidless.log") { Get-Content "$env:LOCALAPPDATA\Lidless\lidless.log" }
+          $p = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*Lidless.ps1*' -and $_.CommandLine -like '*WindowStyle Hidden*' }
+          if (-not $p) { throw 'Lidless is not running' }
+          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
+          $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
+          $now = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
+          "now: $now"
+          if ($now -ne '0x00000000 0x00000000') { throw 'Lid action was not set to Do nothing' }
+          if (-not (Test-Path ([Environment]::GetFolderPath('Startup') + '\Lidless.lnk'))) { throw 'Startup shortcut missing' }
+          powercfg /requests
+
+      - name: Uninstall puts everything back
+        run: |
+          cmd /c uninstall.cmd
+          Start-Sleep -Seconds 2
+          $p = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*Lidless.ps1*' -and $_.CommandLine -like '*WindowStyle Hidden*' }
+          if ($p) { throw 'Lidless is still running' }
+          if (Test-Path "$env:LOCALAPPDATA\Lidless") { throw 'App folder still there' }
+          $t = (powercfg /query SCHEME_CURRENT SUB_BUTTONS LIDACTION) -join "`n"
+          $m = [regex]::Matches($t, '0x[0-9a-fA-F]{8}')
+          $after = $m[$m.Count-2].Value + ' ' + $m[$m.Count-1].Value
+          "after: $after"
+          if ($after -ne (Get-Content before.txt)) { throw 'Lid setting was not restored' }
